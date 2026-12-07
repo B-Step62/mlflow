@@ -1,4 +1,4 @@
-import { fromPairs, isNil, isObject, isString, sortBy } from 'lodash';
+import { isNil, isObject, isString, sortBy } from 'lodash';
 import { useMemo } from 'react';
 
 import type { ArtifactLogTableImageObject, EvaluateCellImage, EvaluationArtifactTableEntry } from '../../../types';
@@ -42,7 +42,7 @@ const extractGroupByValuesFromEntry = (entry: EvaluationArtifactTableEntry, grou
   // an identifier of each result row.
   const groupByHashKey = groupByMappings.map(([, keyValue]) => String(keyValue)).join('.');
 
-  return { key: groupByHashKey, groupByValues: fromPairs(groupByMappings) };
+  return { key: groupByHashKey, groupByValues: Object.fromEntries(groupByMappings) };
 };
 
 /**
@@ -71,18 +71,18 @@ export const useEvaluationArtifactTableData = (
     const results: UseEvaluationArtifactTableDataResult = [];
 
     /**
-     * An aggregate object containing all output column values.
+     * An aggregate map containing all output column values.
      * The first level key is the combined hash of all group by values,
      * the second level key is the run UUID. A leaf of this tree corresponds to the output cell value.
      */
-    const outputCellsValueMap: Record<string, Record<string, any>> = {};
+    const outputCellsValueMap = new Map<string, Record<string, any>>();
 
     /**
-     * An aggregate object containing values of the "group by" columns.
+     * An aggregate map containing values of the "group by" columns.
      * The first level key is the combined hash of all group by values,
      * the second level key is the "group by" column name. A leaf of this tree corresponds to the cell value.
      */
-    const groupByCellsValueMap: Record<string, Record<string, any>> = {};
+    const groupByCellsValueMap = new Map<string, Record<string, any>>();
 
     /**
      * This array contains all "group by" keys that were freshly added or evaluated, i.e. they are not found
@@ -100,14 +100,14 @@ export const useEvaluationArtifactTableData = (
       const draftInputRowKey = visibleGroupByValues.map(([, value]) => value).join('.');
 
       // Register new "group by" values combination and mark it as an artificial row
-      groupByCellsValueMap[draftInputRowKey] = fromPairs(visibleGroupByValues);
+      groupByCellsValueMap.set(draftInputRowKey, Object.fromEntries(visibleGroupByValues));
       pendingRowKeys.push(draftInputRowKey);
     }
 
-    const outputMetadataByCellsValueMap: Record<
+    const outputMetadataByCellsValueMap = new Map<
       string,
       Record<string, { isPending: boolean; evaluationTime: number; totalTokens?: number }>
-    > = {};
+    >();
 
     // Search through artifact tables and get all entries corresponding to a particular run
     const runsWithEntries = comparedRunsUuids.map<[string, EvaluationArtifactTableEntry[]]>((runUuid) => {
@@ -129,21 +129,23 @@ export const useEvaluationArtifactTableData = (
         }
 
         // Assign "group by" column cell values
-        if (!groupByCellsValueMap[key]) {
-          groupByCellsValueMap[key] = groupByValues;
+        if (!groupByCellsValueMap.has(key)) {
+          groupByCellsValueMap.set(key, groupByValues);
         }
 
         // Check if there are values in promptlab metadata columns
         if (entry[PROMPTLAB_METADATA_COLUMN_LATENCY] || entry[PROMPTLAB_METADATA_COLUMN_TOTAL_TOKENS]) {
-          if (!outputMetadataByCellsValueMap[key]) {
-            outputMetadataByCellsValueMap[key] = {};
+          let metadataEntry = outputMetadataByCellsValueMap.get(key);
+          if (!metadataEntry) {
+            metadataEntry = {};
+            outputMetadataByCellsValueMap.set(key, metadataEntry);
           }
 
           // If true, save it to the record containing output metadata at the index
           // corresponding to a current "group by" key (row) and the run uuid (column)
           // Show the metadata of the most recent value
-          if (!outputMetadataByCellsValueMap[key][runUuid]) {
-            outputMetadataByCellsValueMap[key][runUuid] = {
+          if (!Object.prototype.hasOwnProperty.call(metadataEntry, runUuid)) {
+            metadataEntry[runUuid] = {
               isPending: false,
               evaluationTime: parseFloat(entry[PROMPTLAB_METADATA_COLUMN_LATENCY]),
               totalTokens: entry[PROMPTLAB_METADATA_COLUMN_TOTAL_TOKENS]
@@ -154,15 +156,19 @@ export const useEvaluationArtifactTableData = (
         }
 
         // Assign output column cell values
-        if (!outputCellsValueMap[key]) {
-          outputCellsValueMap[key] = {};
+        let cellsEntry = outputCellsValueMap.get(key);
+        if (!cellsEntry) {
+          cellsEntry = {};
+          outputCellsValueMap.set(key, cellsEntry);
         }
 
-        const cellsEntry = outputCellsValueMap[key];
+        const existingCellValue = Object.prototype.hasOwnProperty.call(cellsEntry, runUuid)
+          ? cellsEntry[runUuid]
+          : undefined;
 
         // Use the data from the other set if present, but only if there
         // is no value assigned already. This way we will proritize prepended values.
-        cellsEntry[runUuid] = cellsEntry[runUuid] || entry[outputColumn];
+        cellsEntry[runUuid] = existingCellValue || entry[outputColumn];
       }
     }
 
@@ -177,28 +183,34 @@ export const useEvaluationArtifactTableData = (
         }
 
         // Assign "group by" column cell values
-        if (!groupByCellsValueMap[key]) {
-          groupByCellsValueMap[key] = groupByValues;
+        if (!groupByCellsValueMap.has(key)) {
+          groupByCellsValueMap.set(key, groupByValues);
 
           // If the key was not found in the original set, mark entire row as pending
           pendingRowKeys.push(key);
         }
 
-        if (!outputMetadataByCellsValueMap[key]) {
-          outputMetadataByCellsValueMap[key] = {};
+        let metadataEntry = outputMetadataByCellsValueMap.get(key);
+        if (!metadataEntry) {
+          metadataEntry = {};
+          outputMetadataByCellsValueMap.set(key, metadataEntry);
         }
 
         // code pointer for where the metadat is stored
-        outputMetadataByCellsValueMap[key][runUuid] = metadata;
+        metadataEntry[runUuid] = metadata;
 
         // Assign output column cell values
-        if (!outputCellsValueMap[key]) {
-          outputCellsValueMap[key] = {};
+        let cellsEntry = outputCellsValueMap.get(key);
+        if (!cellsEntry) {
+          cellsEntry = {};
+          outputCellsValueMap.set(key, cellsEntry);
         }
 
-        const cellsEntry = outputCellsValueMap[key];
+        const existingCellValue = Object.prototype.hasOwnProperty.call(cellsEntry, runUuid)
+          ? cellsEntry[runUuid]
+          : undefined;
         // Use pending data to overwrite already existing result
-        cellsEntry[runUuid] = entryData[outputColumn] || cellsEntry[runUuid];
+        cellsEntry[runUuid] = entryData[outputColumn] || existingCellValue;
       }
     }
 
@@ -206,47 +218,50 @@ export const useEvaluationArtifactTableData = (
      * Extract all "group by" keys, i.e. effectively row keys.
      * Hoist all rows that were created during the pending evaluation to the top.
      */
-    const allRowKeys = sortBy(Object.entries(groupByCellsValueMap), ([key]) => !pendingRowKeys.includes(key));
+    const allRowKeys = sortBy(Array.from(groupByCellsValueMap.entries()), ([key]) => !pendingRowKeys.includes(key));
 
     // In the final step, iterate through all found combinations of "group by" values and
     // assign the cells
     for (const [key, groupByCellValues] of allRowKeys) {
       const existingTableRow = results.find(({ key: existingKey }) => key === existingKey);
-      if (existingTableRow && outputCellsValueMap[key]) {
-        existingTableRow.cellValues = outputCellsValueMap[key];
-        existingTableRow.outputMetadataByRunUuid = outputMetadataByCellsValueMap[key];
+      const cellsEntry = outputCellsValueMap.get(key);
+      const metadataEntry = outputMetadataByCellsValueMap.get(key);
+      if (existingTableRow && cellsEntry) {
+        existingTableRow.cellValues = cellsEntry;
+        existingTableRow.outputMetadataByRunUuid = metadataEntry;
       } else {
-        const cellsEntry = outputCellsValueMap[key];
-        Object.keys(cellsEntry || {}).forEach((runUuid: string) => {
-          if (cellsEntry[runUuid] !== null && typeof cellsEntry[runUuid] === 'object') {
-            try {
-              const { type, filepath, compressed_filepath } = cellsEntry[runUuid] as ArtifactLogTableImageObject;
-              if (type === LOG_TABLE_IMAGE_COLUMN_TYPE) {
-                cellsEntry[runUuid] = {
-                  runUuid,
-                  filepath,
-                  compressedFilepath: compressed_filepath,
-                };
-              } else {
-                cellsEntry[runUuid] = JSON.stringify(cellsEntry[runUuid]);
+        if (cellsEntry) {
+          Object.keys(cellsEntry).forEach((runUuid: string) => {
+            if (cellsEntry[runUuid] !== null && typeof cellsEntry[runUuid] === 'object') {
+              try {
+                const { type, filepath, compressed_filepath } = cellsEntry[runUuid] as ArtifactLogTableImageObject;
+                if (type === LOG_TABLE_IMAGE_COLUMN_TYPE) {
+                  cellsEntry[runUuid] = {
+                    runUuid,
+                    filepath,
+                    compressedFilepath: compressed_filepath,
+                  };
+                } else {
+                  cellsEntry[runUuid] = JSON.stringify(cellsEntry[runUuid]);
+                }
+              } catch {
+                cellsEntry[runUuid] = '';
               }
-            } catch {
-              cellsEntry[runUuid] = '';
+            } else if (!isNil(cellsEntry[runUuid]) && !isString(cellsEntry[runUuid])) {
+              // stringify non-empty values so that the value
+              // doesn't appear as (empty) in the output cell
+              // also don't stringify strings, since they'll have
+              // an extra quote around them
+              cellsEntry[runUuid] = JSON.stringify(cellsEntry[runUuid]);
             }
-          } else if (!isNil(cellsEntry[runUuid]) && !isString(cellsEntry[runUuid])) {
-            // stringify non-empty values so that the value
-            // doesn't appear as (empty) in the output cell
-            // also don't stringify strings, since they'll have
-            // an extra quote around them
-            cellsEntry[runUuid] = JSON.stringify(cellsEntry[runUuid]);
-          }
-        });
+          });
+        }
 
         results.push({
           key,
           groupByCellValues,
-          cellValues: outputCellsValueMap[key] || {},
-          outputMetadataByRunUuid: outputMetadataByCellsValueMap[key],
+          cellValues: cellsEntry || {},
+          outputMetadataByRunUuid: metadataEntry,
           isPendingInputRow: pendingRowKeys.includes(key),
         });
       }

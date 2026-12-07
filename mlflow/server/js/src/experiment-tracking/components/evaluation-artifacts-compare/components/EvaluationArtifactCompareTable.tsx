@@ -255,7 +255,7 @@ export const EvaluationArtifactCompareTable = ({
         context={{ highlightedText }}
         rowHeight={EVALUATION_ARTIFACTS_TABLE_ROW_HEIGHT}
         onGridReady={({ api }) => setGridApi(api)}
-        getRowId={({ data }) => data.key}
+        getRowId={({ data }) => `row:${data.key}`}
         suppressHorizontalScroll={false}
         columnDefs={columns}
         rowData={resultList}

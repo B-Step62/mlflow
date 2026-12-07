@@ -690,5 +690,53 @@ describe('useEvaluationArtifactTableData', () => {
         },
       ]);
     });
+
+    it.each(['__proto__', 'constructor', 'prototype'])(
+      'does not pollute Object.prototype when group-by cell value is %s',
+      (reservedKey) => {
+        const runId = `run_proto_test_${reservedKey}`;
+        const pendingRunId = `run_pending_proto_test_${reservedKey}`;
+        const results = mountTestComponent({
+          artifactsByRun: {
+            [runId]: {
+              '/t1': {
+                path: '/t1',
+                columns: ['input', 'output'],
+                entries: [
+                  {
+                    input: reservedKey,
+                    output: 'attacker_value',
+                  },
+                ],
+                rawArtifact: {},
+              },
+            },
+          },
+          pendingDataByRun: {
+            [pendingRunId]: [
+              {
+                isPending: true,
+                entryData: {
+                  input: reservedKey,
+                  output: 'pending_attacker_value',
+                },
+                evaluationTime: 42,
+              },
+            ],
+          },
+          comparedRunUuids: [runId],
+          groupByColumns: ['input'],
+          tableNames: ['/t1'],
+          outputColumn: 'output',
+        }).getHookResult();
+
+        expect(Object.prototype.hasOwnProperty.call(Object.prototype, runId)).toBe(false);
+        expect(Object.prototype.hasOwnProperty.call(Object.prototype, pendingRunId)).toBe(false);
+        expect(results).toHaveLength(1);
+        expect(results[0].key).toBe(reservedKey);
+        expect(results[0].cellValues[runId]).toBe('attacker_value');
+        expect(results[0].cellValues[pendingRunId]).toBe('pending_attacker_value');
+      },
+    );
   });
 });
