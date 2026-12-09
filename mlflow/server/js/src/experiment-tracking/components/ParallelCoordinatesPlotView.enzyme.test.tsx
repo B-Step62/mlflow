@@ -50,6 +50,7 @@ describe('unit tests', () => {
           tickformat: '.5f',
         },
       ],
+      runColors: ['#aaa', '#bbb'],
     };
   });
 
@@ -285,19 +286,27 @@ describe('unit tests', () => {
     });
   });
 
-  test('getColorScaleConfigsForDimension', () => {
-    wrapper = shallow(<ParallelCoordinatesPlotView {...mininumProps} />);
-    instance = wrapper.instance();
-    const dimension = {
-      label: 'metric_0',
-      values: [3, 1, 2, 3, 0, 2],
-    };
-    expect(ParallelCoordinatesPlotView.getColorScaleConfigsForDimension(dimension)).toEqual({
-      showscale: true,
-      colorscale: 'Jet',
+  test('getRunColorScaleConfigs', () => {
+    expect(ParallelCoordinatesPlotView.getRunColorScaleConfigs(['#aaa', '#bbb', '#ccc'])).toEqual({
+      showscale: false,
+      colorscale: [
+        [0, '#aaa'],
+        [0.5, '#bbb'],
+        [1, '#ccc'],
+      ],
       cmin: 0,
-      cmax: 3,
-      color: [3, 1, 2, 3, 0, 2],
+      cmax: 2,
+      color: [0, 1, 2],
+    });
+    expect(ParallelCoordinatesPlotView.getRunColorScaleConfigs(['#aaa'])).toEqual({
+      showscale: false,
+      colorscale: [
+        [0, '#aaa'],
+        [1, '#aaa'],
+      ],
+      cmin: 0,
+      cmax: 1,
+      color: [0],
     });
   });
 });
